@@ -1,5 +1,4 @@
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -42,8 +41,9 @@ public class BasicDataOperationsUsingSet {
         analyzeDuplicates();
 
         // зберігаємо до файлу відсортовані унікальні значення з HashSet (без повторів)
-        Byte[] sortedSetValues = valueSet.toArray(new Byte[0]);
-        Arrays.sort(sortedSetValues);
+        Byte[] sortedSetValues = valueSet.stream()
+                .sorted()
+                .toArray(Byte[]::new);
         DataFileHandler.writeArrayToFile(sortedSetValues, BasicDataOperations.SORTED_FILE_PREFIX + ".set.data");
     }
 
@@ -55,10 +55,11 @@ public class BasicDataOperationsUsingSet {
         String operationName = "пошук елемента '" + valueToSearch + "' в HashSet<Byte>";
         long timeStart = System.nanoTime();
 
-        // HashSet не перебирає елементи. contains() обчислює hashCode() шуканого значення
-        // (для Byte це саме число), за ним одразу визначає «кошик» (bucket) хеш-таблиці
-        // і через equals() порівнює лише елементи цього кошика. У середньому це O(1).
-        boolean elementExists = this.valueSet.contains(valueToSearch);
+        // anyMatch() перебирає елементи потоку, доки предикат не поверне true.
+        // Це лінійний пошук O(n), на відміну від contains(), який у HashSet
+        // знаходить елемент за hashCode() у середньому за O(1).
+        boolean elementExists = valueSet.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -81,10 +82,14 @@ public class BasicDataOperationsUsingSet {
         long timeStart = System.nanoTime();
 
         // HashSet не гарантує порядку елементів, тому найменше і найбільше значення можуть лежати
-        // будь-де. Collections.min() і Collections.max() обходять усю множину ітератором
-        // і порівнюють елементи через compareTo(); кожен виклик O(n).
-        Byte minValue = Collections.min(valueSet);
-        Byte maxValue = Collections.max(valueSet);
+        // будь-де. min() і max() обходять увесь потік і порівнюють елементи через compareTo(); O(n).
+        // Множина не порожня, тому orElseThrow() не кидає виняток.
+        Byte minValue = valueSet.stream()
+                .min(Byte::compareTo)
+                .orElseThrow();
+        Byte maxValue = valueSet.stream()
+                .max(Byte::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення мiнiмального i максимального значення в HashSet<Byte>");
 

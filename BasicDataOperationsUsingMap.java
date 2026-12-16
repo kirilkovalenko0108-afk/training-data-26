@@ -1,12 +1,10 @@
-import java.util.AbstractMap;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.Hashtable;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Клас BasicDataOperationsUsingMap реалізує операції з колекціями типу Map для зберігання пар ключ-значення.
@@ -16,7 +14,7 @@ import java.util.Objects;
  * <p>Операції, які виконуються для LinkedHashMap і Hashtable:</p>
  * <ul>
  *   <li>пошук за ключем;</li>
- *   <li>пошук за значенням (сортування списку пар + binarySearch);</li>
+ *   <li>пошук за значенням (потік пар, filter() і findFirst() з результатом Optional);</li>
  *   <li>виведення пар ключ-значення на консоль до і після сортування;</li>
  *   <li>сортування за ключами;</li>
  *   <li>визначення найменшого й найбільшого ключа;</li>
@@ -31,12 +29,6 @@ public class BasicDataOperationsUsingMap {
 
     private static final String VALUE_TO_SEARCH_AND_DELETE = "Галина";
     private static final String VALUE_TO_ADD = "Леонід";
-
-    /**
-     * Компаратор для сортування Map.Entry за значеннями String (ім'ям садівника або садівниці).
-     * Використовує природний порядок рядків - String.compareTo().
-     */
-    private static final Comparator<Map.Entry<Tomato, String>> GARDENER_COMPARATOR = Map.Entry.comparingByValue();
 
     private LinkedHashMap<Tomato, String> linkedHashMap;
     private Hashtable<Tomato, String> hashtable;
@@ -85,8 +77,8 @@ public class BasicDataOperationsUsingMap {
          *
          * <p>Метод використовується:</p>
          * <ul>
-         *   <li>Collections.sort() - для сортування списку ключів у sortLinkedHashMap() і sortHashtable();</li>
-         *   <li>Collections.min() і Collections.max() - для визначення найменшого й найбільшого ключа.</li>
+         *   <li>Map.Entry.comparingByKey() - для сортування пар у sortLinkedHashMap() і sortHashtable();</li>
+         *   <li>min() і max() потоку ключів - для визначення найменшого й найбільшого ключа.</li>
          * </ul>
          *
          * <p>Метод узгоджений з equals(): compareTo() повертає 0 тоді й лише тоді,
@@ -196,16 +188,15 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в LinkedHashMap ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Tomato, String> entry : linkedHashMap.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        linkedHashMap.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в LinkedHashMap");
     }
 
     /**
      * Сортує LinkedHashMap за ключами.
-     * Використовує Collections.sort() з природним порядком Tomato (Tomato.compareTo())
+     * Сортує потік пар за ключами (Tomato.compareTo()) через Map.Entry.comparingByKey()
      * і перезаписує linkedHashMap новою LinkedHashMap, заповненою у відсортованому порядку.
      *
      * <p>Нова LinkedHashMap запам'ятовує порядок додавання, тому після сортування пари
@@ -214,18 +205,21 @@ public class BasicDataOperationsUsingMap {
     private void sortLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список ключів і сортуємо за природним порядком Tomato
-        List<Tomato> sortedKeys = new ArrayList<>(linkedHashMap.keySet());
-        Collections.sort(sortedKeys);
-
-        // Створюємо нову LinkedHashMap і додаємо пари у порядку відсортованих ключів
-        LinkedHashMap<Tomato, String> sortedLinkedHashMap = new LinkedHashMap<>();
-        for (Tomato key : sortedKeys) {
-            sortedLinkedHashMap.put(key, linkedHashMap.get(key));
-        }
-
-        // Перезаписуємо оригінальну linkedHashMap
-        linkedHashMap = sortedLinkedHashMap;
+        // 1) entrySet().stream() - перетворюємо пари ключ-значення в потік
+        // 2) sorted(Map.Entry.comparingByKey()) - сортуємо за ключами: Tomato.compareTo()
+        // 3) collect(Collectors.toMap(...)) - збираємо відсортовані пари в нову LinkedHashMap:
+        //    - Map.Entry::getKey - екстрактор ключа
+        //    - Map.Entry::getValue - екстрактор значення
+        //    - (e1, e2) -> e1 - функція злиття для однакових ключів (береться перше значення)
+        //    - LinkedHashMap::new - конструктор Map, у яку збирається результат
+        linkedHashMap = linkedHashMap.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (e1, e2) -> e1,
+                        LinkedHashMap::new
+                ));
         linkedHashMapSorted = true;
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування LinkedHashMap за ключами");
@@ -252,28 +246,23 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в LinkedHashMap.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
+     * Перебирає потік пар і повертає першу пару із заданим значенням в Optional.
      */
     void findByValueInLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список пар та сортуємо його за значеннями
-        List<Map.Entry<Tomato, String>> entries = new ArrayList<>(linkedHashMap.entrySet());
-        Collections.sort(entries, GARDENER_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них
+        Optional<Map.Entry<Tomato, String>> foundEntry = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        // Тимчасова пара для пошуку: ключ не потрібен, порівнюється лише значення
-        Map.Entry<Tomato, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в LinkedHashMap");
 
-        int position = Collections.binarySearch(entries, searchEntry, GARDENER_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в LinkedHashMap");
-
-        if (position >= 0) {
-            Map.Entry<Tomato, String> foundEntry = entries.get(position);
-            System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдений. Томат: " + foundEntry.getKey());
-        } else {
-            System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутній в LinkedHashMap.");
-        }
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдений. Томат: " + entry.getKey()),
+                () -> System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутній в LinkedHashMap."));
     }
 
     /**
@@ -298,8 +287,8 @@ public class BasicDataOperationsUsingMap {
             maxKey = linkedHashMap.lastEntry().getKey();
         } else {
             // Порядок додавання не пов'язаний з compareTo() - потрібен перебір
-            minKey = Collections.min(linkedHashMap.keySet());
-            maxKey = Collections.max(linkedHashMap.keySet());
+            minKey = linkedHashMap.keySet().stream().min(Tomato::compareTo).orElseThrow();
+            maxKey = linkedHashMap.keySet().stream().max(Tomato::compareTo).orElseThrow();
         }
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення найменшого й найбільшого ключа в LinkedHashMap");
@@ -341,22 +330,20 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Видаляє записи з LinkedHashMap за значенням.
-     * Ключі спочатку збираються в список: виклик remove() під час перебору entrySet()
+     * Ключі спочатку збираються в список: виклик remove() під час обходу потоку entrySet()
      * спричинив би ConcurrentModificationException.
      */
     void removeByValueFromLinkedHashMap() {
         long timeStart = System.nanoTime();
 
-        List<Tomato> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Tomato, String> entry : linkedHashMap.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Tomato> keysToRemove = linkedHashMap.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
 
-        for (Tomato key : keysToRemove) {
-            linkedHashMap.remove(key);
-        }
+        keysToRemove.forEach(linkedHashMap::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з LinkedHashMap");
 
@@ -373,16 +360,15 @@ public class BasicDataOperationsUsingMap {
         System.out.println("\n=== Пари ключ-значення в Hashtable ===");
         long timeStart = System.nanoTime();
 
-        for (Map.Entry<Tomato, String> entry : hashtable.entrySet()) {
-            System.out.println("  " + entry.getKey() + " -> " + entry.getValue());
-        }
+        hashtable.entrySet().forEach(entry ->
+                System.out.println("  " + entry.getKey() + " -> " + entry.getValue()));
 
         PerformanceTracker.displayOperationTime(timeStart, "виведення пар ключ-значення в Hashtable");
     }
 
     /**
      * Сортує Hashtable за ключами.
-     * Використовує Collections.sort() з природним порядком Tomato (Tomato.compareTo())
+     * Сортує потік пар за ключами (Tomato.compareTo()) через Map.Entry.comparingByKey()
      * і перезаписує hashtable новою Hashtable, заповненою у відсортованому порядку.
      *
      * <p>Увага: Hashtable не зберігає порядок додавання, тому після сортування пари
@@ -391,18 +377,21 @@ public class BasicDataOperationsUsingMap {
     private void sortHashtable() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список ключів і сортуємо за природним порядком Tomato
-        List<Tomato> sortedKeys = new ArrayList<>(hashtable.keySet());
-        Collections.sort(sortedKeys);
-
-        // Створюємо нову Hashtable і додаємо пари у порядку відсортованих ключів
-        Hashtable<Tomato, String> sortedHashtable = new Hashtable<>();
-        for (Tomato key : sortedKeys) {
-            sortedHashtable.put(key, hashtable.get(key));
-        }
-
-        // Перезаписуємо оригінальну hashtable
-        hashtable = sortedHashtable;
+        // 1) entrySet().stream() - перетворюємо пари ключ-значення в потік
+        // 2) sorted(Map.Entry.comparingByKey()) - сортуємо за ключами: Tomato.compareTo()
+        // 3) collect(Collectors.toMap(...)) - збираємо відсортовані пари в нову Hashtable:
+        //    - Map.Entry::getKey - екстрактор ключа
+        //    - Map.Entry::getValue - екстрактор значення
+        //    - (e1, e2) -> e1 - функція злиття для однакових ключів (береться перше значення)
+        //    - Hashtable::new - конструктор Map, у яку збирається результат
+        hashtable = hashtable.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .collect(Collectors.toMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue,
+                        (e1, e2) -> e1,
+                        Hashtable::new
+                ));
 
         PerformanceTracker.displayOperationTime(timeStart, "сортування Hashtable за ключами");
     }
@@ -428,29 +417,23 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Здійснює пошук елемента за значенням в Hashtable.
-     * Сортує список Map.Entry за значеннями та використовує бінарний пошук.
-     * Тимчасова пара з ключем null до Hashtable не додається, тому NullPointerException не виникає.
+     * Перебирає потік пар і повертає першу пару із заданим значенням в Optional.
      */
     void findByValueInHashtable() {
         long timeStart = System.nanoTime();
 
-        // Створюємо список пар та сортуємо його за значеннями
-        List<Map.Entry<Tomato, String>> entries = new ArrayList<>(hashtable.entrySet());
-        Collections.sort(entries, GARDENER_COMPARATOR);
+        // filter() залишає пари із заданим значенням, findFirst() повертає першу з них
+        Optional<Map.Entry<Tomato, String>> foundEntry = hashtable.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .findFirst();
 
-        // Тимчасова пара для пошуку: ключ не потрібен, порівнюється лише значення
-        Map.Entry<Tomato, String> searchEntry = new AbstractMap.SimpleEntry<>(null, VALUE_TO_SEARCH_AND_DELETE);
+        PerformanceTracker.displayOperationTime(timeStart, "пошук за значенням в Hashtable");
 
-        int position = Collections.binarySearch(entries, searchEntry, GARDENER_COMPARATOR);
-
-        PerformanceTracker.displayOperationTime(timeStart, "бінарний пошук за значенням в Hashtable");
-
-        if (position >= 0) {
-            Map.Entry<Tomato, String> foundEntry = entries.get(position);
-            System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE + "' знайдений. Томат: " + foundEntry.getKey());
-        } else {
-            System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE + "' відсутній в Hashtable.");
-        }
+        foundEntry.ifPresentOrElse(
+                entry -> System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' знайдений. Томат: " + entry.getKey()),
+                () -> System.out.println("Садівник '" + VALUE_TO_SEARCH_AND_DELETE
+                        + "' відсутній в Hashtable."));
     }
 
     /**
@@ -466,8 +449,8 @@ public class BasicDataOperationsUsingMap {
 
         long timeStart = System.nanoTime();
 
-        Tomato minKey = Collections.min(hashtable.keySet());
-        Tomato maxKey = Collections.max(hashtable.keySet());
+        Tomato minKey = hashtable.keySet().stream().min(Tomato::compareTo).orElseThrow();
+        Tomato maxKey = hashtable.keySet().stream().max(Tomato::compareTo).orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення найменшого й найбільшого ключа в Hashtable");
 
@@ -506,22 +489,20 @@ public class BasicDataOperationsUsingMap {
 
     /**
      * Видаляє записи з Hashtable за значенням.
-     * Ключі спочатку збираються в список: виклик remove() під час перебору entrySet()
+     * Ключі спочатку збираються в список: виклик remove() під час обходу потоку entrySet()
      * спричинив би ConcurrentModificationException.
      */
     void removeByValueFromHashtable() {
         long timeStart = System.nanoTime();
 
-        List<Tomato> keysToRemove = new ArrayList<>();
-        for (Map.Entry<Tomato, String> entry : hashtable.entrySet()) {
-            if (VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue())) {
-                keysToRemove.add(entry.getKey());
-            }
-        }
+        // спочатку збираємо ключі пар із заданим значенням у список,
+        // потім видаляємо їх: змінювати Map під час обходу її потоку не можна
+        List<Tomato> keysToRemove = hashtable.entrySet().stream()
+                .filter(entry -> VALUE_TO_SEARCH_AND_DELETE.equals(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
 
-        for (Tomato key : keysToRemove) {
-            hashtable.remove(key);
-        }
+        keysToRemove.forEach(hashtable::remove);
 
         PerformanceTracker.displayOperationTime(timeStart, "видалення за значенням з Hashtable");
 

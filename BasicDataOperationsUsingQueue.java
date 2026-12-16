@@ -1,6 +1,5 @@
 import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Queue;
 
 /**
@@ -42,8 +41,9 @@ public class BasicDataOperationsUsingQueue {
 
         // зберігаємо до файлу відсортовані значення з ArrayDeque (з повторами);
         // черга зберігає порядок надходження, тому сортуємо копію її вмісту, а не саму чергу
-        Byte[] sortedQueueValues = valueQueue.toArray(new Byte[0]);
-        Arrays.sort(sortedQueueValues);
+        Byte[] sortedQueueValues = valueQueue.stream()
+                .sorted()
+                .toArray(Byte[]::new);
         DataFileHandler.writeArrayToFile(sortedQueueValues, BasicDataOperations.SORTED_FILE_PREFIX + ".queue.data");
 
         // Вилучення виконуємо після пошуку і запису файлу, щоб вони працювали з повним складом черги.
@@ -59,10 +59,10 @@ public class BasicDataOperationsUsingQueue {
         // вимірюємо час пошуку в черзі
         long timeStart = System.nanoTime();
 
-        // ArrayDeque зберігає елементи в кільцевому масиві в порядку надходження.
-        // Порядку за значенням немає, тому contains() перебирає елементи від голови
-        // й порівнює кожен через equals(), доки не знайде збіг. Це лінійний пошук, O(n).
-        boolean elementExists = this.valueQueue.contains(valueToSearch);
+        // ArrayDeque зберігає елементи в порядку надходження, тому пошук лінійний, O(n):
+        // anyMatch() перебирає елементи потоку від голови черги, доки предикат не поверне true.
+        boolean elementExists = valueQueue.stream()
+                .anyMatch(value -> value.equals(valueToSearch));
 
         PerformanceTracker.displayOperationTime(timeStart, operationName);
 
@@ -85,11 +85,15 @@ public class BasicDataOperationsUsingQueue {
         // відстежуємо час пошуку граничних значень
         long timeStart = System.nanoTime();
 
-        // Collections.min() і Collections.max() обходять усі елементи черги ітератором
-        // і порівнюють їх через compareTo(), тому кожен виклик займає O(n).
+        // min() і max() обходять усі елементи потоку черги і порівнюють їх через compareTo(); O(n).
         // В ArrayDeque голова черги - це перше надійшле значення, а не найменше.
-        Byte minValue = Collections.min(valueQueue);
-        Byte maxValue = Collections.max(valueQueue);
+        // Потік лише читає чергу, тому peek() і poll() далі працюють з повним її складом.
+        Byte minValue = valueQueue.stream()
+                .min(Byte::compareTo)
+                .orElseThrow();
+        Byte maxValue = valueQueue.stream()
+                .max(Byte::compareTo)
+                .orElseThrow();
 
         PerformanceTracker.displayOperationTime(timeStart, "визначення мiнiмального i максимального значення в ArrayDeque<Byte>");
 

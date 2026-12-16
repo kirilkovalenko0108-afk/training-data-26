@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.Collectors;
 
 /**
  * Клас DataFileHandler управляє роботою з файлами даних Byte.
@@ -19,41 +20,25 @@ public class DataFileHandler {
      * @return Масив об'єктів Byte.
      */
     public static Byte[] loadArrayFromFile(String filePath) {
-        Byte[] temporaryArray = new Byte[1000];
-        int currentIndex = 0;
-        int lineNumber = 0;
-
         // try-with-resources закриває файл автоматично; кодування UTF-8 задано явно
         try (BufferedReader fileReader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
-            String currentLine;
-            while ((currentLine = fileReader.readLine()) != null) {
-                lineNumber++;
-                // Видаляємо можливі невидимі символи та BOM
-                currentLine = currentLine.replaceAll("^\\uFEFF", "").trim();
-                if (currentLine.isEmpty()) {
-                    continue;
-                }
-                Byte parsedValue;
-                try {
-                    parsedValue = Byte.valueOf(currentLine);
-                } catch (NumberFormatException formatException) {
-                    throw new IOException("рядок " + lineNumber + ": '" + currentLine + "' не є значенням Byte", formatException);
-                }
-                if (currentIndex == temporaryArray.length) {
-                    temporaryArray = Arrays.copyOf(temporaryArray, temporaryArray.length * 2);
-                }
-                temporaryArray[currentIndex++] = parsedValue;
-            }
+            return fileReader.lines()
+                    // видаляємо можливі невидимі символи та BOM
+                    .map(currentLine -> currentLine.replaceAll("^\\uFEFF", "").trim())
+                    // пропускаємо порожні рядки
+                    .filter(currentLine -> !currentLine.isEmpty())
+                    // перетворюємо рядок на значення Byte
+                    .map(Byte::valueOf)
+                    // збираємо елементи потоку в масив
+                    .toArray(Byte[]::new);
         } catch (NoSuchFileException missingFile) {
             throw new UncheckedIOException("Файл не знайдено: " + filePath, missingFile);
         } catch (IOException ioException) {
-            throw new UncheckedIOException("Не вдалося прочитати " + filePath + ": " + ioException.getMessage(), ioException);
+            throw new UncheckedIOException("Не вдалося прочитати " + filePath, ioException);
+        } catch (NumberFormatException formatException) {
+            // лямбда-вираз у map() не знає номера рядка, тому повідомляємо лише некоректне значення
+            throw new IllegalArgumentException("Некоректні дані у файлі " + filePath + ": " + formatException.getMessage(), formatException);
         }
-
-        Byte[] resultArray = new Byte[currentIndex];
-        System.arraycopy(temporaryArray, 0, resultArray, 0, currentIndex);
-
-        return resultArray;
     }
 
     /**
@@ -64,8 +49,14 @@ public class DataFileHandler {
      */
     public static void writeArrayToFile(Byte[] valueArray, String filePath) {
         try (BufferedWriter fileWriter = Files.newBufferedWriter(Path.of(filePath), StandardCharsets.UTF_8)) {
-            for (Byte valueElement : valueArray) {
-                fileWriter.write(valueElement.toString());
+            // перетворюємо кожне значення на рядок і з'єднуємо рядки розділювачем
+            String content = Arrays.stream(valueArray)
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(System.lineSeparator()));
+
+            fileWriter.write(content);
+            // для порожнього масиву файл лишається порожнім
+            if (valueArray.length > 0) {
                 fileWriter.newLine();
             }
         } catch (IOException ioException) {
