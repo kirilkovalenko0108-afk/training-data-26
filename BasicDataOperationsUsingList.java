@@ -240,31 +240,44 @@ public class BasicDataOperationsUsingList {
         // назву операції будуємо до заміру, щоб склеювання рядка не потрапило у вимір
         String operationName = "вибірка даних: масив Byte[], " + phase + ", умова: " + conditionDescription;
         long timeStart = System.nanoTime();
-        Byte[] matches = new Byte[values.length];
+        Byte[] matches = null;
         int count = 0;
-        int inspected = 0;
-        if (!sorted) {
-            // Невпорядковані дані: перевіряємо кожне входження.
-            for (int i = 0; i < values.length; i++) {
-                Byte value = values[i];
-                inspected++;
-                if (value.compareTo(threshold) < 0) matches[count++] = value;
-            }
-        } else {
-            // Масив упорядкований за зростанням: значення, менші за поріг, стоять на початку.
-            // Ідемо від початку і зупиняємось на першому значенні >= threshold:
-            // усі наступні ще більші, тож решту масиву можна не переглядати.
-            for (int i = 0; i < values.length; i++) {
-                Byte value = values[i];
-                inspected++;
-                if (value.compareTo(threshold) >= 0) break;
-                matches[count++] = value;
+        int inspected = -1; // -1: межу знайдено бінарним пошуком, перегляду елементів не було
+        if (sorted) {
+            // Масив упорядкований за зростанням: значення, менші за поріг, займають проміжок [0; перше входження threshold).
+            int index = Arrays.binarySearch(values, threshold);
+            if (index >= 0) {
+                // binarySearch() повертає будь-яке з входжень межі - зсуваємось до першого
+                while (index > 0 && values[index - 1].compareTo(threshold) == 0) index--;
+                // копіюємо проміжок одним викликом, без перевірки кожного елемента
+                matches = Arrays.copyOfRange(values, 0, index);
+                count = matches.length;
             }
         }
+        if (matches == null) {
+            // Межі немає в даних або дані невпорядковані: реалізація з роботи №2.
+            Byte[] buffer = new Byte[values.length];
+            inspected = 0;
+            for (int i = 0; i < values.length; i++) {
+                Byte value = values[i];
+                inspected++;
+                if (value.compareTo(threshold) < 0) {
+                    buffer[count++] = value;
+                } else if (sorted) {
+                    break; // у впорядкованих даних усі наступні значення ще більші
+                }
+            }
+            matches = Arrays.copyOf(buffer, count);
+        }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
-        // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++) System.out.println(matches[i]);
+        // Запис у файл і друк не входять у виміряний час вибірки.
+        DataFileHandler.writeArrayToFile(matches,
+                BasicDataOperations.SELECTION_FILE_PREFIX + ".array." + (sorted ? "after" : "before") + ".data");
+        if (inspected < 0) {
+            System.out.println("Межі вибірки знайдено методом Arrays.binarySearch()");
+        } else {
+            System.out.println("Переглянуто елементів: " + inspected);
+        }
         System.out.println("У масиві знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
     }
@@ -278,31 +291,46 @@ public class BasicDataOperationsUsingList {
         // назву операції будуємо до заміру, щоб склеювання рядка не потрапило у вимір
         String operationName = "вибірка даних: ArrayList<Byte>, " + phase + ", умова: " + conditionDescription;
         long timeStart = System.nanoTime();
-        Byte[] matches = new Byte[values.size()];
+        List<Byte> matches = null;
         int count = 0;
-        int inspected = 0;
-        // ListIterator обходить список послідовно без повторних get(i)
-        ListIterator<Byte> cursor = values.listIterator();
-        if (!sorted) {
-            // Невпорядковані дані: перевіряємо кожне входження.
-            while (cursor.hasNext()) {
-                Byte value = cursor.next();
-                inspected++;
-                if (value.compareTo(threshold) < 0) matches[count++] = value;
-            }
-        } else {
-            // Список упорядкований за зростанням: зупиняємось на першому значенні >= threshold.
-            while (cursor.hasNext()) {
-                Byte value = cursor.next();
-                inspected++;
-                if (value.compareTo(threshold) >= 0) break;
-                matches[count++] = value;
+        int inspected = -1; // -1: межу знайдено бінарним пошуком, перегляду елементів не було
+        if (sorted) {
+            // Список упорядкований за зростанням: значення, менші за поріг, займають проміжок [0; перше входження threshold).
+            int index = Collections.binarySearch(values, threshold);
+            if (index >= 0) {
+                // binarySearch() повертає будь-яке з входжень межі - зсуваємось до першого
+                while (index > 0 && values.get(index - 1).compareTo(threshold) == 0) index--;
+                // копіюємо проміжок одним викликом, без перевірки кожного елемента
+                matches = new ArrayList<>(values.subList(0, index));
+                count = matches.size();
             }
         }
+        if (matches == null) {
+            // Межі немає в даних або дані невпорядковані: реалізація з роботи №2.
+            matches = new ArrayList<>();
+            inspected = 0;
+            // ListIterator обходить список послідовно без повторних get(i)
+            ListIterator<Byte> cursor = values.listIterator();
+            while (cursor.hasNext()) {
+                Byte value = cursor.next();
+                inspected++;
+                if (value.compareTo(threshold) < 0) {
+                    matches.add(value);
+                } else if (sorted) {
+                    break; // у впорядкованих даних усі наступні значення ще більші
+                }
+            }
+            count = matches.size();
+        }
         PerformanceTracker.displayOperationTime(timeStart, operationName);
-        // Друк результатів не входить у виміряний час пошуку.
-        System.out.println("Переглянуто елементів: " + inspected);
-        for (int i = 0; i < count; i++) System.out.println(matches[i]);
+        // Запис у файл і друк не входять у виміряний час вибірки.
+        DataFileHandler.writeArrayToFile(matches.toArray(new Byte[0]),
+                BasicDataOperations.SELECTION_FILE_PREFIX + ".list." + (sorted ? "after" : "before") + ".data");
+        if (inspected < 0) {
+            System.out.println("Межі вибірки знайдено методом Collections.binarySearch()");
+        } else {
+            System.out.println("Переглянуто елементів: " + inspected);
+        }
         System.out.println("У List знайдено " + count + " входжень (повтори враховано). Умова: " + conditionDescription + ".");
         return count;
     }
